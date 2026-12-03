@@ -299,7 +299,9 @@ def show_result(result, item, data, dark):
         st.dataframe(report_table({key:stat[key] for key in ("before_tax","tax_krw","after_tax","liquidation_after_tax")}),
                      hide_index=True,width="stretch")
         if result.tax_years:
-            st.dataframe(pd.Series(result.tax_years, name="연도별 실현 양도세 추정 (원)"),width="stretch")
+            label = "연도별 실현 양도세 추정 (원)"
+            st.dataframe(pd.Series(result.tax_years, name=label),width="stretch",
+                         column_config={label: st.column_config.NumberColumn(format="localized")})
         st.caption("세액은 추정치입니다. 배당 종합과세, 거주 요건, 증권사 취득원가 처리와 세법 변경에 따라 달라질 수 있습니다.")
         st.dataframe(pd.DataFrame(item["source"]).T,width="stretch")
         name = st.text_input("저장 이름", "나의 백테스트")
@@ -498,7 +500,8 @@ def optimization_result(dark):
             return
         objective = st.session_state.objective
         st.subheader("학습 성과")
-        st.dataframe(table.head(30),hide_index=True,width="stretch")
+        st.dataframe(table.head(30),hide_index=True,width="stretch",
+                     column_config={"final": st.column_config.NumberColumn(format="localized")})
         if len(space)>=2:
             x,y = list(space)[:2]
             matrix = table.pivot_table(index=y,columns=x,values=objective,aggfunc="max")
@@ -523,7 +526,9 @@ def optimization_result(dark):
             st.info("검증을 완료한 조합이 없습니다.")
         if not walk.empty:
             st.subheader("Walk-forward")
-            st.dataframe(walk,hide_index=True,width="stretch")
+            st.dataframe(walk,hide_index=True,width="stretch",
+                         column_config={key: st.column_config.NumberColumn(format="localized")
+                                        for key in ("final", "paid", "profit")})
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         st.error(f"최적화 입력 또는 데이터 범위를 확인하세요. {exc}")
 
@@ -632,7 +637,8 @@ def start_analysis(dark):
             fig.add_histogram(x=result[col],marker_color=charts.COLORS[0 if col=="TWR" else 2])
             fig.update_xaxes(tickformat=".0%")
             plot(fig)
-        st.dataframe(result,hide_index=True,width="stretch")
+        st.dataframe(result,hide_index=True,width="stretch",
+                     column_config={"순손익": st.column_config.NumberColumn(format="localized")})
 
 
 def records():
@@ -649,7 +655,9 @@ def records():
             choices = st.multiselect("티커",sorted(result.trades.symbol.unique()),default=sorted(result.trades.symbol.unique()))
             filtered = result.trades.loc[result.trades.symbol.isin(choices)].copy()
             filtered["side"] = filtered.side.map({"buy":"매수","sell":"매도"})
-            st.dataframe(filtered.rename(columns=COLS),hide_index=True,width="stretch",height=420)
+            amounts = ("price", "gross", "fee", "gain", "gain_krw", "fx", "slippage")
+            st.dataframe(filtered.rename(columns=COLS),hide_index=True,width="stretch",height=420,
+                         column_config={COLS[col]: st.column_config.NumberColumn(format="localized") for col in amounts})
     with b:
         st.dataframe(result.signals.rename(columns=COLS),hide_index=True,width="stretch",height=420)
     export(result,item)

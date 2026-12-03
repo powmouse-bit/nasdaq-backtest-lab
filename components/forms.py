@@ -1,5 +1,8 @@
 import json
+import math
+import re
 from datetime import date
+from decimal import Decimal
 
 import pandas as pd
 import streamlit as st
@@ -13,6 +16,30 @@ MEASURE_LABELS = dict(zip(MEASURES, ("고점 대비 하락률", "RSI", "이동�
                                      "기간 수익률", "현금 비중", "보유 수익률")))
 ACTIONS = {"buy_cash":"금액 매수", "buy_shares":"수량 매수", "sell":"비율 매도",
            "switch":"종목 전환", "cash":"전액 현금화", "targets":"목표 비중", "stop":"매매 중단"}
+
+
+def amount_input(parent, label, default, *, key, minimum=0., maximum=None):
+    def parse(raw):
+        raw = raw.strip()
+        if not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]*)?|\.[0-9]+", raw):
+            raise ValueError(f"{label}에 숫자와 천 단위 쉼표를 입력하세요.")
+        amount = Decimal(raw.replace(",", ""))
+        number = float(amount)
+        if not math.isfinite(number) or number < minimum or (maximum is not None and number > maximum):
+            bounds = f"{minimum:,.0f} 이상" if maximum is None else f"{minimum:,.0f}~{maximum:,.0f}"
+            raise ValueError(f"{label}은(는) {bounds}이어야 합니다.")
+        return amount
+
+    def normalize():
+        try:
+            amount = parse(st.session_state[key])
+        except ValueError:
+            return
+        st.session_state[key] = f"{amount:,f}"
+
+    default_text = f"{Decimal(str(default)).normalize():,f}"
+    raw = parent.text_input(label, value=default_text, key=key, on_change=normalize)
+    return float(parse(raw))
 
 
 def levels(default, repeating=False):
@@ -109,7 +136,7 @@ def strategy_form():
         st.caption("공식 버전의 규칙이 검증되지 않은 사용자 정의 분할매수입니다.")
         params["slices"] = st.number_input("분할 횟수",1,200,40)
         params["max_buys"] = st.number_input("최대 주문 시도",1,1000,40)
-        params["amount"] = st.number_input("회차당 USD · 0은 분할 횟수로 계산",0.,1e8,0.)
+        params["amount"] = amount_input(st, "회차당 USD · 0은 분할 횟수로 계산", 0, key="infinite_amount", maximum=1e8)
         params["gain"] = st.number_input("목표 수익률 (%)",0.,1000.,10.)/100
         params["part"] = st.number_input("목표 달성 매도 비율 (%)", 1.,100.,100.)/100
         params["buy_below"] = st.number_input("평단 대비 매수 한도 (%)",-99.,100.,0.)/100
@@ -127,10 +154,10 @@ def settings_form(default_regular=0., key="common"):
         latest = b.checkbox("최근 확보 거래일까지", True, key=key+"latest")
         end = None if latest else b.date_input("종료일", date.today(), min_value=date(1900,1,1), key=key+"end")
         currency = a.selectbox("기준 통화", ["KRW","USD"], key=key+"currency")
-        initial = b.number_input("초기 투자금", min_value=0., value=100_000_000. if currency=="KRW" else 100_000.,
-                                 key=key+"initial"+currency)
-        regular = a.number_input("정기 납입액", min_value=0., value=float(default_regular if currency=="KRW" else default_regular/1300),
-                                 key=key+"regular"+currency+str(default_regular))
+        initial = amount_input(b, "초기 투자금", 100_000_000 if currency=="KRW" else 100_000,
+                               key=key+"initial"+currency)
+        regular = amount_input(a, "정기 납입액", default_regular if currency=="KRW" else default_regular/1300,
+                               key=key+"regular"+currency+str(default_regular))
         freq = b.selectbox("납입 주기", ["monthly","weekly","daily"],
                            format_func={"monthly":"매월","weekly":"매주","daily":"매일"}.get,key=key+"freq")
         day = a.number_input("월 날짜 / 요일 (월=1)", 1, 5 if freq=="weekly" else 31, 1,key=key+"day"+freq)
@@ -139,7 +166,7 @@ def settings_form(default_regular=0., key="common"):
         fx_mode = b.selectbox("환율", ["market","fixed","none"], format_func={"market":"시장 환율","fixed":"고정 환율","none":"미반영"}.get,key=key+"fx")
     with st.expander("세금 · 체결 가정"):
         a,b = st.columns(2)
-        fixed_fx = a.number_input("고정 환율", 1.,10000.,1300.,key=key+"fixed")
+        fixed_fx = amount_input(a, "고정 환율", 1_300, key=key+"fixed", minimum=1., maximum=10_000.)
         fx_fee = b.number_input("환전 수수료 (%)",0.,20.,0.,key=key+"fx_fee")/100
         buy_fee = a.number_input("매수 수수료 (%)",0.,20.,.05,key=key+"buy")/100
         sell_fee = b.number_input("매도 수수료 (%)",0.,20.,.05,key=key+"sell")/100
@@ -148,7 +175,7 @@ def settings_form(default_regular=0., key="common"):
         withholding = a.number_input("배당 원천징수율 (%)",0.,99.,15.,key=key+"wh")/100
         reinvest = b.checkbox("배당 재투자",True,key=key+"reinvest")
         enabled = a.checkbox("양도소득세 추정",fx_mode!="none",key=key+"tax"+fx_mode)
-        deduction = b.number_input("연도별 적용 공제액 (KRW)",0.,1e10,2_500_000.,key=key+"deduct")
+        deduction = amount_input(b, "연도별 적용 공제액 (KRW)", 2_500_000, key=key+"deduct", maximum=1e10)
         rate = a.number_input("양도소득세율 (%)",0.,99.,22.,key=key+"taxrate")/100
         other = b.text_input("다른 계좌 연도별 실현손익 (JSON, 원)", "{}", key=key+"other")
         execution = a.selectbox("체결",["open","close"],format_func={"open":"다음 시가","close":"다음 종가"}.get,key=key+"execution")
@@ -191,7 +218,10 @@ def rule_builder(kind):
             a,b,c = st.columns(3)
             action = a.selectbox("행동",list(ACTIONS),format_func=ACTIONS.get,key=prefix+"action")
             symbol = b.text_input("거래 티커","QLD",key=prefix+"trade").strip().upper()
-            value = c.number_input("금액 USD / 주 수 / 소수 비중",min_value=0.,value=1.,key=prefix+"amount")
+            if action == "buy_cash":
+                value = amount_input(c, "금액 (USD)", 1, key=prefix+"cash_amount")
+            else:
+                value = c.number_input("금액 USD / 주 수 / 소수 비중",min_value=0.,value=1.,key=prefix+"amount")
             target = dict(kind=action,symbol=symbol,value=value)
             if action=="targets":
                 with st.container(key=prefix+"weights"):

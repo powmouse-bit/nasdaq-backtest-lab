@@ -15,9 +15,9 @@ def figure(title, dark=True, *, height=340, scale="linear", fmt=None):
                       paper_bgcolor="#151E30" if dark else "#FFFFFF",
                       plot_bgcolor="#151E30" if dark else "#FFFFFF",
                       font=dict(color="#CBD7EB" if dark else "#34465D", family="Arial, sans-serif"),
-                      hovermode="x unified", margin=dict(t=62,l=33,r=25,b=30),
+                      hovermode="x unified", separators=".,", margin=dict(t=62,l=33,r=25,b=30),
                       legend=dict(orientation="h", y=1.015, x=0),
-                      yaxis=dict(type=scale, tickformat=fmt, gridcolor="#28364E" if dark else "#E6EBF3"),
+                      yaxis=dict(type=scale, tickformat=fmt, separatethousands=fmt is None, gridcolor="#28364E" if dark else "#E6EBF3"),
                       xaxis=dict(showgrid=False))
     return fig
 
@@ -31,6 +31,7 @@ def asset(result, currency="KRW", dark=True, scale="linear"):
     d = result.daily
     account = d.value if currency == "BASE" else d.usd*d.fx if currency == "KRW" else d.usd
     fig = figure("총자산과 순납입 원금", dark, scale=scale, height=390)
+    fig.update_yaxes(hoverformat=",.2f")
     line(fig, d.index, account.where(~d.synthetic), "실제 가격 구간", COLORS[0])
     mask = d.synthetic | d.synthetic.shift(1, fill_value=False)
     if mask.any():
@@ -111,12 +112,14 @@ def trades_plot(result, symbol, dark=True):
 
 def extra_charts(daily, currency, dark=True):
     fx = figure("USD/KRW 환율", dark)
+    fx.update_yaxes(hoverformat=",.2f")
     line(fx, daily.index, daily.fx, "USD/KRW")
     contribution = figure("환율 기여도 · 누적 수익률 차이", dark, fmt=".0%")
     local = (1+daily.usd_ret.fillna(0)).cumprod()
     krw = (1+daily.krw_ret.fillna(0)).cumprod()
     line(contribution, daily.index, krw-local, "KRW TWR − USD TWR")
     pnl = figure("실현 및 미실현 손익", dark)
+    pnl.update_yaxes(hoverformat=",.2f")
     line(pnl, daily.index, daily.realized, "실현 · USD", COLORS[1])
     line(pnl, daily.index, daily.unrealized, "미실현 · USD", COLORS[2])
     return fx, contribution, pnl
